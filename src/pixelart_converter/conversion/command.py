@@ -17,6 +17,7 @@ from pixelart_converter.models import (
     MultipleFrames,
     OutputFormat,
     PNGOutput,
+    ScaleMode,
     SingleFrame,
 )
 
@@ -74,18 +75,52 @@ class FFmpegCommandBuilder:
                         expressions.append(f"eq(n,{item})")
                 filters.append(f"select='{'+'.join(expressions)}'")
 
-        scale = self._scale_filter(job)
-        if scale is not None:
-            filters.append(scale)
+        filters.extend(self._scale_filters(job))
         return filters
 
-    def _scale_filter(self, job: ConversionJob) -> str | None:
+    def _scale_filters(self, job: ConversionJob) -> list[str]:
+        """Keep the source aspect ratio: fit (pad), fill (crop) or pad only.
+
+        Interpolation stays nearest-neighbor unless a job overrides
+        ``scale_algorithm``. For Fit/Fill a single dimension still maps to
+        ``-1`` so FFmpeg preserves ratio without pad or crop. Pad never
+        scales: a missing dimension keeps the source size, a smaller one
+        center-crops, and the rest is filled with ``pad_color``.
+        """
+
         common = job.common
         if common.width is None and common.height is None:
-            return None
-        width = common.width if common.width is not None else -1
-        height = common.height if common.height is not None else -1
-        return f"scale={width}:{height}:flags={common.scale_algorithm.value}"
+            return []
+        flags = common.scale_algorithm.value
+        color = _ffmpeg_color(common.pad_color)
+        if common.scale_mode is ScaleMode.PAD:
+            width = str(common.width) if common.width is not None else "iw"
+            height = str(common.height) if common.height is not None else "ih"
+            return [
+                f"crop='min(iw,{width})':'min(ih,{height})'",
+                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={color}",
+            ]
+        if common.width is None or common.height is None:
+            width = common.width if common.width is not None else -1
+            height = common.height if common.height is not None else -1
+            return [f"scale={width}:{height}:flags={flags}"]
+
+        width, height = common.width, common.height
+        if common.scale_mode is ScaleMode.FILL:
+            return [
+                (
+                    f"scale={width}:{height}:"
+                    f"force_original_aspect_ratio=increase:flags={flags}"
+                ),
+                f"crop={width}:{height}",
+            ]
+        return [
+            (
+                f"scale={width}:{height}:"
+                f"force_original_aspect_ratio=decrease:flags={flags}"
+            ),
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={color}",
+        ]
 
     def _gif_filter_args(self, job: ConversionJob) -> list[str]:
         """Build a 1-process 2-pass palette graph; scale runs before split.
@@ -96,9 +131,7 @@ class FFmpegCommandBuilder:
         """
 
         chain: list[str] = []
-        scale = self._scale_filter(job)
-        if scale is not None:
-            chain.append(scale)
+        chain.extend(self._scale_filters(job))
         chain.append("split[s0][s1]")
         graph = (
             f"[0:v]{','.join(chain)};[s0]palettegen=reserve_transparent=1[p];"
@@ -174,6 +207,11 @@ def _mp4_options(job: ConversionJob) -> MP4Options:
     if not isinstance(job.output, MP4Output):
         raise TypeError("MP4 argv requires an MP4Output job")
     return job.output.options
+
+
+def _ffmpeg_color(rgb: tuple[int, int, int]) -> str:
+    r, g, b = rgb
+    return f"0x{r:02X}{g:02X}{b:02X}"
 
 
 def _format_duration(seconds: float) -> str:

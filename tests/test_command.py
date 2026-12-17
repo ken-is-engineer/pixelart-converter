@@ -17,6 +17,7 @@ from pixelart_converter.models import (
     ConversionJob,
     GIFOutput,
     ScaleAlgorithm,
+    ScaleMode,
 )
 
 
@@ -48,29 +49,48 @@ class FFmpegCommandBuilderTest(unittest.TestCase):
         self.assertNotIn("-vf", argv)
         self.assertFalse(any("scale=" in arg for arg in argv))
 
-    def test_size_uses_neighbor_by_default(self) -> None:
+    def test_size_uses_fit_pad_by_default(self) -> None:
         argv = self.builder.build(
             _job(common=CommonOptions(width=32, height=24))
         )
+        graph = _filter_complex(argv)
 
-        self.assertIn("scale=32:24:flags=neighbor", _filter_complex(argv))
+        self.assertIn(
+            "scale=32:24:force_original_aspect_ratio=decrease:flags=neighbor",
+            graph,
+        )
+        self.assertIn("pad=32:24:(ow-iw)/2:(oh-ih)/2", graph)
+        self.assertNotIn("force_original_aspect_ratio=increase", graph)
+        self.assertNotIn("crop=", graph)
 
-    def test_bilinear_and_bicubic_flags_are_used(self) -> None:
-        for algorithm in (ScaleAlgorithm.BILINEAR, ScaleAlgorithm.BICUBIC):
-            with self.subTest(algorithm=algorithm):
-                argv = self.builder.build(
-                    _job(
-                        common=CommonOptions(
-                            width=32,
-                            height=24,
-                            scale_algorithm=algorithm,
-                        )
-                    )
+    def test_fill_crops_to_cover_the_frame(self) -> None:
+        argv = self.builder.build(
+            _job(common=CommonOptions(width=32, height=24, scale_mode=ScaleMode.FILL))
+        )
+        graph = _filter_complex(argv)
+
+        self.assertIn(
+            "scale=32:24:force_original_aspect_ratio=increase:flags=neighbor",
+            graph,
+        )
+        self.assertIn("crop=32:24", graph)
+        self.assertNotIn("pad=", graph)
+
+    def test_interpolation_flag_stays_on_the_scale_filter(self) -> None:
+        argv = self.builder.build(
+            _job(
+                common=CommonOptions(
+                    width=32,
+                    height=24,
+                    scale_algorithm=ScaleAlgorithm.BICUBIC,
                 )
-                self.assertIn(
-                    f"scale=32:24:flags={algorithm.value}",
-                    _filter_complex(argv),
-                )
+            )
+        )
+
+        self.assertIn(
+            "scale=32:24:force_original_aspect_ratio=decrease:flags=bicubic",
+            _filter_complex(argv),
+        )
 
     def test_one_omitted_dimension_preserves_aspect_ratio(self) -> None:
         argv = self.builder.build(_job(common=CommonOptions(width=32)))
@@ -138,8 +158,13 @@ class FFmpegCommandBuilderGifPaletteTest(unittest.TestCase):
         )
 
         graph = _filter_complex(argv)
-        scale_at = graph.index("scale=32:24:flags=neighbor")
+        scale_at = graph.index(
+            "scale=32:24:force_original_aspect_ratio=decrease:flags=neighbor"
+        )
+        pad_at = graph.index("pad=32:24:(ow-iw)/2:(oh-ih)/2")
         split_at = graph.index("split")
+        self.assertLess(scale_at, pad_at)
+        self.assertLess(pad_at, split_at)
         palettegen_at = graph.index("palettegen")
         paletteuse_at = graph.index("paletteuse")
         self.assertLess(scale_at, split_at)

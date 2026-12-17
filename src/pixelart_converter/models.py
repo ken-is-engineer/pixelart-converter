@@ -19,11 +19,26 @@ class OutputFormat(str, Enum):
 
 
 class ScaleAlgorithm(str, Enum):
-    """FFmpeg scale algorithms exposed by the application."""
+    """FFmpeg interpolation used internally; not shown in the UI."""
 
     NEIGHBOR = "neighbor"
     BILINEAR = "bilinear"
     BICUBIC = "bicubic"
+
+
+class ScaleMode(str, Enum):
+    """How the source is placed in the output frame while keeping aspect ratio.
+
+    FIT scales to fit and pads, FILL scales to cover and crops, PAD keeps the
+    source pixel size and only adds (or center-crops) pixels around it.
+    """
+
+    FIT = "fit"
+    FILL = "fill"
+    PAD = "pad"
+
+
+RGB: TypeAlias = tuple[int, int, int]
 
 
 def _validate_positive_int(value: object, name: str) -> None:
@@ -50,6 +65,8 @@ class CommonOptions:
 
     width: int | None = None
     height: int | None = None
+    scale_mode: ScaleMode = ScaleMode.FIT
+    pad_color: RGB = (0, 0, 0)
     scale_algorithm: ScaleAlgorithm = ScaleAlgorithm.NEIGHBOR
     strip_metadata: bool = False
 
@@ -58,6 +75,17 @@ class CommonOptions:
             _validate_positive_int(self.width, "width")
         if self.height is not None:
             _validate_positive_int(self.height, "height")
+        if not isinstance(self.scale_mode, ScaleMode):
+            raise ValueError("scale_mode must be a ScaleMode")
+        if (
+            not isinstance(self.pad_color, tuple)
+            or len(self.pad_color) != 3
+            or any(
+                isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255
+                for c in self.pad_color
+            )
+        ):
+            raise ValueError("pad_color must be an (r, g, b) tuple of 0-255 ints")
         if not isinstance(self.scale_algorithm, ScaleAlgorithm):
             raise ValueError("scale_algorithm must be a ScaleAlgorithm")
         if not isinstance(self.strip_metadata, bool):

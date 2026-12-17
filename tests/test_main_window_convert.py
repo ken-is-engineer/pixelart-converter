@@ -16,7 +16,7 @@ from PIL import Image
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from pixelart_converter.errors import ConversionError, ErrorCode
-from pixelart_converter.models import ConversionJob, ScaleAlgorithm
+from pixelart_converter.models import ConversionJob, ScaleAlgorithm, ScaleMode
 from pixelart_converter.ui.main_window import MainWindow
 
 
@@ -182,8 +182,7 @@ class MainWindowConvertTest(unittest.TestCase):
         self.window.output_width_spin.setValue(32)
         self.window.output_height_spin.setValue(16)
         self.window.strip_metadata_check.setChecked(True)
-        bicubic = self.window.scale_combo.findData(ScaleAlgorithm.BICUBIC.value)
-        self.window.scale_combo.setCurrentIndex(bicubic)
+        self.window.scale_fill_radio.setChecked(True)
         self.service._hold = False
         self.window.convert_button.click()
         self._pump_until(lambda: bool(self.service.jobs))
@@ -191,7 +190,8 @@ class MainWindowConvertTest(unittest.TestCase):
         job = self.service.jobs[0]
         self.assertEqual(job.common.width, 32)
         self.assertEqual(job.common.height, 16)
-        self.assertIs(job.common.scale_algorithm, ScaleAlgorithm.BICUBIC)
+        self.assertIs(job.common.scale_mode, ScaleMode.FILL)
+        self.assertIs(job.common.scale_algorithm, ScaleAlgorithm.NEIGHBOR)
         self.assertTrue(job.common.strip_metadata)
 
     def test_close_during_convert_cancels_and_does_not_leave_worker(self) -> None:

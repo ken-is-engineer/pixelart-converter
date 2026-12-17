@@ -13,6 +13,7 @@ from PIL import Image
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QApplication
 
+from pixelart_converter.models import ScaleMode
 from pixelart_converter.ui.main_window import MainWindow
 from pixelart_converter.ui.preview import PREVIEW_TRANSFORMATION
 
@@ -81,6 +82,8 @@ class MainWindowPreviewTest(unittest.TestCase):
         self.assertEqual(self.window.width_label.text(), "8")
         self.assertEqual(self.window.height_label.text(), "4")
         self.assertEqual(self.window.frame_count_label.text(), "3")
+        self.assertEqual(self.window.output_width_spin.value(), 8)
+        self.assertEqual(self.window.output_height_spin.value(), 4)
         self.assertTrue(self.window.preview_widget.has_preview())
         self.assertEqual(
             self.window.preview_widget.source_pixmap_size(),
@@ -145,6 +148,78 @@ class MainWindowPreviewTest(unittest.TestCase):
         self.assertEqual(self.window.input_path, missing)
         self.assertFalse(self.window.preview_widget.has_preview())
         self.assertFalse(self.window.preview_status_label.isHidden())
+
+    def test_output_size_and_scale_mode_update_preview_range(self) -> None:
+        path = self._write_gif("wide.gif", (8, 4), ("red",))
+        self.window.set_input_path(path)
+
+        framing = self.window.preview_widget.framing()
+        assert framing is not None
+        self.assertEqual(
+            (framing.source_x, framing.source_y, framing.source_width, framing.source_height),
+            (0, 0, 8, 4),
+        )
+
+        self.window.output_width_spin.setValue(4)
+        self.window.output_height_spin.setValue(4)
+        framing = self.window.preview_widget.framing()
+        assert framing is not None
+        self.assertIs(self.window.build_job().common.scale_mode, ScaleMode.FIT)
+        self.assertEqual((framing.stage_width, framing.stage_height), (4, 4))
+        self.assertEqual(
+            (framing.image_x, framing.image_y, framing.image_width, framing.image_height),
+            (0, 1, 4, 2),
+        )
+        self.assertEqual(
+            (framing.source_x, framing.source_y, framing.source_width, framing.source_height),
+            (0, 0, 8, 4),
+        )
+
+        self.window.scale_fill_radio.setChecked(True)
+        framing = self.window.preview_widget.framing()
+        assert framing is not None
+        self.assertEqual(
+            (framing.source_x, framing.source_y, framing.source_width, framing.source_height),
+            (2, 0, 4, 4),
+        )
+
+    def test_fill_preview_keeps_center_pixels_and_dims_cropped_sides(self) -> None:
+        path = Path(self.temp_dir.name) / "bands.gif"
+        image = Image.new("RGB", (8, 4), (0, 0, 255))
+        for x in range(2, 6):
+            for y in range(4):
+                image.putpixel((x, y), (0, 255, 0))
+        for x in (0, 1, 6, 7):
+            for y in range(4):
+                image.putpixel((x, y), (255, 0, 0))
+        image.save(path, format="GIF")
+
+        self.window.set_input_path(path)
+        self.window.output_width_spin.setValue(4)
+        self.window.output_height_spin.setValue(4)
+        self.window.scale_fill_radio.setChecked(True)
+
+        framed = self.window.preview_widget.framed_pixmap(QSize(80, 40))
+        self.assertEqual(framed.size(), QSize(80, 40))
+        sampled = framed.toImage()
+        center = sampled.pixelColor(40, 20)
+        self.assertEqual((center.red(), center.green(), center.blue()), (0, 255, 0))
+        left = sampled.pixelColor(4, 20)
+        self.assertLess(left.red(), 200)
+
+    def test_fit_preview_letterboxes_a_wide_source(self) -> None:
+        path = self._write_gif("fit.gif", (8, 4), ("#00ff00",))
+        self.window.set_input_path(path)
+        self.window.output_width_spin.setValue(4)
+        self.window.output_height_spin.setValue(4)
+
+        framed = self.window.preview_widget.framed_pixmap(QSize(40, 40))
+        self.assertEqual(framed.size(), QSize(40, 40))
+        sampled = framed.toImage()
+        bar = sampled.pixelColor(20, 2)
+        mid = sampled.pixelColor(20, 20)
+        self.assertEqual((bar.red(), bar.green(), bar.blue()), (0, 0, 0))
+        self.assertEqual((mid.red(), mid.green(), mid.blue()), (0, 255, 0))
 
     def test_valid_gif_after_failure_recovers(self) -> None:
         bad = Path(self.temp_dir.name) / "broken.gif"

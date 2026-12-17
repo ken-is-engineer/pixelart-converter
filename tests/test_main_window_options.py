@@ -21,7 +21,7 @@ from pixelart_converter.models import (
     MultipleFrames,
     OutputFormat,
     PNGOutput,
-    ScaleAlgorithm,
+    ScaleMode,
     SingleFrame,
 )
 from pixelart_converter.ui.main_window import MainWindow
@@ -71,7 +71,10 @@ class MainWindowOptionsTest(unittest.TestCase):
     def _assert_common_operable(self) -> None:
         self.assertTrue(self.window.output_width_spin.isEnabled())
         self.assertTrue(self.window.output_height_spin.isEnabled())
-        self.assertTrue(self.window.scale_combo.isEnabled())
+        self.assertTrue(self.window.scale_fit_radio.isEnabled())
+        self.assertTrue(self.window.scale_fill_radio.isEnabled())
+        self.assertTrue(self.window.scale_fit_radio.isChecked())
+        self.assertFalse(hasattr(self.window, "scale_combo"))
         self.assertTrue(self.window.strip_metadata_check.isEnabled())
         self.assertTrue(self.window.output_path_edit.isEnabled())
         self.assertFalse(self.window.output_width_spin.isHidden())
@@ -160,8 +163,7 @@ class MainWindowOptionsTest(unittest.TestCase):
         self.window.mp4_loop_spin.setValue(3)
         self.window.output_width_spin.setValue(32)
         self.window.output_height_spin.setValue(16)
-        bicubic = self.window.scale_combo.findData(ScaleAlgorithm.BICUBIC.value)
-        self.window.scale_combo.setCurrentIndex(bicubic)
+        self.window.scale_fill_radio.setChecked(True)
         self.window.strip_metadata_check.setChecked(True)
         self.window.output_path_edit.setText(str(Path(self.temp_dir.name) / "out.mp4"))
 
@@ -171,7 +173,7 @@ class MainWindowOptionsTest(unittest.TestCase):
         self.assertIsNone(job.output.options.duration_seconds)
         self.assertEqual(job.common.width, 32)
         self.assertEqual(job.common.height, 16)
-        self.assertIs(job.common.scale_algorithm, ScaleAlgorithm.BICUBIC)
+        self.assertIs(job.common.scale_mode, ScaleMode.FILL)
         self.assertTrue(job.common.strip_metadata)
         self.assertEqual(job.output.output_path, Path(self.temp_dir.name) / "out.mp4")
 
@@ -212,6 +214,17 @@ class MainWindowOptionsTest(unittest.TestCase):
         self.window.set_output_format(OutputFormat.GIF)
         gif_job = self.window.build_job()
         self.assertIsInstance(gif_job.output, GIFOutput)
+
+    def test_selecting_gif_fills_output_size_from_source(self) -> None:
+        path = self._write_gif()
+        self.window.set_input_path(path)
+
+        self.assertEqual(self.window.output_width_spin.value(), 4)
+        self.assertEqual(self.window.output_height_spin.value(), 4)
+        job = self.window.build_job()
+        self.assertEqual(job.common.width, 4)
+        self.assertEqual(job.common.height, 4)
+        self.assertIs(job.common.scale_mode, ScaleMode.FIT)
 
     def test_build_job_requires_input_path(self) -> None:
         with self.assertRaisesRegex(ValueError, "input path"):

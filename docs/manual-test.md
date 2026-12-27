@@ -89,6 +89,13 @@
 | 7.3 | 複数出力時の連番ファイル名ヒント | **unit** | ✅ automated | `tests/test_main_window_output_hint.py` |
 | 7.4 | 変換が GUI スレッドをブロックしない | **unit**（QThread モック） | ✅ automated | `tests/test_main_window_convert.py` |
 | 7.5 | 実ウィンドウでのプレビュー・変換操作（目視） | **real .app または dev + ffmpeg** | ⏳ [#29](https://github.com/ken-is-engineer/pixelart-converter/issues/29) | offscreen は automated |
+| 7.6 | 出力名の拡張子が形式に追従し、既存ファイルは置き換え前に確認する | **unit** | ✅ automated | `tests/test_main_window_ux.py`, `tests/test_output_paths.py` |
+| 7.7 | ×N 倍率ボタン・縦横比固定・非整数倍の警告 | **unit** | ✅ automated | `tests/test_main_window_ux.py` |
+| 7.8 | フレームスライダー / 再生と単一フレーム番号の連動、フレーム指定の範囲チェック | **unit** | ✅ automated | `tests/test_main_window_ux.py` |
+| 7.9 | 進捗のパーセント表示、完了後の「Finder で表示」/「開く」 | **unit**（表示）+ **目視**（Finder / Explorer が開くこと） | ✅ automated（表示） | 実際にファイルマネージャーが開くかは #29 で目視 |
+| 7.10 | GIF のドラッグ＆ドロップ、空状態のクリックで選択、⌘O / ⌘↩ / Esc | **unit**（イベント）+ **目視**（実ドラッグ） | ✅ automated（イベント） | 実機ドラッグは #29 で目視 |
+| 7.11 | 日本語 UI（`PIXELART_LANG=ja` またはシステム言語）、全文言の訳あり | **unit** | ✅ automated | `tests/test_i18n.py` |
+| 7.12 | 出力形式・配置・余白色・倍率・ガイド開閉が再起動後も残る | **unit** | ✅ automated | `tests/test_main_window_ux.py`, `tests/test_main_window_settings.py` |
 
 ## 8. 同梱バイナリ解決
 

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image
 from PySide6.QtCore import QPointF, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QRegion
+from PySide6.QtGui import QColor, QImage, QPainter, QPalette, QPen, QPixmap, QRegion
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from pixelart_converter.models import ScaleMode
@@ -21,6 +22,8 @@ _DIM_COLOR = QColor(0, 0, 0, 170)
 # Darkens what falls outside a guide whose Preview is on.
 _FOCUS_DIM_COLOR = QColor(0, 0, 0, 190)
 _FRAME_PEN = QColor(255, 255, 255)
+# Mid gray reads against both dark and light pad colors.
+_IMAGE_OUTLINE_COLOR = QColor(160, 160, 160, 220)
 # One device pixel: the thinnest line the display can show.
 GUIDE_PEN_WIDTH = 1
 # Dash / gap lengths in device pixels for guides that are not fitted.
@@ -49,21 +52,19 @@ class GifPreviewData:
     width: int
     height: int
     frame_count: int
+    durations_ms: tuple[int, ...] = ()
+    """Display time of each frame as stored in the GIF (0 when unset)."""
+
+    @property
+    def total_duration_seconds(self) -> float:
+        """One play-through, or 0.0 when the GIF stores no frame delays."""
+        return sum(self.durations_ms) / 1000.0
 
 
-def load_gif_preview(path: Path | str) -> GifPreviewData:
-    """Load the first frame of a GIF for preview.
-
-    Raises OSError or PIL errors when the file cannot be decoded. Callers
-    must treat failure as preview-only; conversion may still be attempted.
-    """
-    with Image.open(path) as image:
-        width, height = image.size
-        frame_count = getattr(image, "n_frames", 1)
-        image.seek(0)
-        frame = image.convert("RGBA")
-        buffer = frame.tobytes("raw", "RGBA")
-
+def _frame_to_pixmap(frame: Image.Image, path: Path | str) -> QPixmap:
+    rgba = frame.convert("RGBA")
+    width, height = rgba.size
+    buffer = rgba.tobytes("raw", "RGBA")
     qimage = QImage(
         buffer,
         width,
@@ -76,12 +77,60 @@ def load_gif_preview(path: Path | str) -> GifPreviewData:
     pixmap = QPixmap.fromImage(qimage.copy())
     if pixmap.isNull():
         raise ValueError(f"Could not convert GIF frame to a pixmap: {path}")
+    return pixmap
+
+
+def load_gif_preview(path: Path | str) -> GifPreviewData:
+    """Load the first frame of a GIF plus its size, frame count and delays.
+
+    Raises OSError or PIL errors when the file cannot be decoded. Callers
+    must treat failure as preview-only; conversion may still be attempted.
+    """
+    with Image.open(path) as image:
+        width, height = image.size
+        frame_count = getattr(image, "n_frames", 1)
+        durations: list[int] = []
+        for index in range(frame_count):
+            image.seek(index)
+            durations.append(int(image.info.get("duration", 0) or 0))
+        image.seek(0)
+        pixmap = _frame_to_pixmap(image, path)
     return GifPreviewData(
         pixmap=pixmap,
         width=width,
         height=height,
         frame_count=frame_count,
+        durations_ms=tuple(durations),
     )
+
+
+class GifFrameReader:
+    """Decodes GIF frames on demand (GIFs can be too large to hold every frame)."""
+
+    def __init__(self, path: Path | str, frame_count: int, cache_size: int = 48) -> None:
+        self._path = Path(path)
+        self._frame_count = max(1, frame_count)
+        self._cache: OrderedDict[int, QPixmap] = OrderedDict()
+        self._cache_size = cache_size
+
+    @property
+    def frame_count(self) -> int:
+        return self._frame_count
+
+    def pixmap(self, index: int) -> QPixmap:
+        """Frame ``index`` (0-based) as the viewer would show it, disposal applied."""
+        index = min(max(0, index), self._frame_count - 1)
+        cached = self._cache.get(index)
+        if cached is not None:
+            self._cache.move_to_end(index)
+            return cached
+        with Image.open(self._path) as image:
+            image.seek(index)
+            pixmap = _frame_to_pixmap(image, self._path)
+        self._cache[index] = pixmap
+        if len(self._cache) > self._cache_size:
+            self._cache.popitem(last=False)
+        return pixmap
 
 
 @dataclass(frozen=True)
@@ -272,6 +321,31 @@ def effective_output_size(
     return frame_w, frame_h
 
 
+def output_scale_factors(
+    source_width: int,
+    source_height: int,
+    output_width: int | None,
+    output_height: int | None,
+    scale_mode: ScaleMode,
+) -> tuple[float, float]:
+    """How many output pixels one source pixel becomes, per axis.
+
+    Pixel art stays crisp only when both factors are whole numbers.
+    """
+    framing = compute_preview_framing(
+        source_width, source_height, output_width, output_height, scale_mode
+    )
+    out_w, out_h = effective_output_size(framing, output_width, output_height)
+    # Source px -> stage units -> output px.
+    sx = framing.image_width / source_width * out_w / framing.frame_width
+    sy = framing.image_height / source_height * out_h / framing.frame_height
+    return sx, sy
+
+
+def is_whole_scale(factor: float) -> bool:
+    return factor >= 1 and abs(factor - round(factor)) < 1e-6
+
+
 @dataclass(frozen=True)
 class _ViewLayout:
     """Where the stage and guides land in the preview pixmap.
@@ -306,6 +380,8 @@ class NearestNeighborPreview(QWidget):
 
     colorPicked = Signal(QColor)
     pickModeChanged = Signal(bool)
+    emptyClicked = Signal()
+    """A click on the empty preview (nothing loaded), e.g. to open a file."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -318,6 +394,8 @@ class NearestNeighborPreview(QWidget):
         self._output_height: int | None = None
         self._scale_mode = ScaleMode.FIT
         self._guides: tuple[PreviewGuide, ...] = ()
+        self._placeholder = ""
+        self._drop_highlight = False
         self.setMinimumSize(160, 160)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -378,6 +456,19 @@ class NearestNeighborPreview(QWidget):
         self._output_width = width
         self._output_height = height
         self._scale_mode = mode
+        self.update()
+
+    def set_placeholder_text(self, text: str) -> None:
+        """Hint painted while nothing is loaded."""
+        self._placeholder = text
+        self.update()
+
+    def placeholder_text(self) -> str:
+        return self._placeholder
+
+    def set_drop_highlight(self, on: bool) -> None:
+        """Outline the preview while a GIF is dragged over the window."""
+        self._drop_highlight = bool(on)
         self.update()
 
     def set_guides(self, guides: tuple[PreviewGuide, ...] | list[PreviewGuide]) -> None:
@@ -551,14 +642,76 @@ class NearestNeighborPreview(QWidget):
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         if self._pixmap.isNull():
+            self._paint_placeholder(painter)
             return
 
         dpr = self._dpr()
-        framed = self.framed_pixmap(self._device_target(dpr))
+        target = self._device_target(dpr)
+        framed = self.framed_pixmap(target)
         if framed.isNull():
             return
         framed.setDevicePixelRatio(dpr)
-        painter.drawPixmap(self._stage_origin(framed.size(), dpr), framed)
+        origin = self._stage_origin(framed.size(), dpr)
+        painter.drawPixmap(origin, framed)
+        self._paint_image_outline(painter, target, origin, dpr)
+        if self._drop_highlight:
+            self._paint_drop_outline(painter)
+
+    def _paint_image_outline(
+        self, painter: QPainter, target: QSize, origin: QPointF, dpr: float
+    ) -> None:
+        """Mark the image edge where pad color surrounds it.
+
+        Drawn just outside the image, on screen only (not in
+        :meth:`framed_pixmap`), so the image pixels stay untouched.
+        """
+        layout = self._layout(target)
+        if layout is None:
+            return
+        framing = layout.framing
+        stage = layout.device_rect(0, 0, framing.stage_width, framing.stage_height)
+        image = layout.device_rect(
+            framing.image_x,
+            framing.image_y,
+            framing.image_x + framing.image_width,
+            framing.image_y + framing.image_height,
+        ).intersected(stage)
+        if image.isEmpty() or image == stage:
+            return
+        painter.save()
+        painter.translate(origin)
+        painter.scale(1 / dpr, 1 / dpr)
+        pen = QPen(_IMAGE_OUTLINE_COLOR, 1)
+        pen.setCosmetic(True)
+        pen.setDashPattern([3.0, 3.0])
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(image.adjusted(-1, -1, 0, 0))
+        painter.restore()
+
+    def _paint_placeholder(self, painter: QPainter) -> None:
+        rect = self.rect().adjusted(8, 8, -8, -8)
+        pen = QPen(self.palette().color(self.foregroundRole()), 1)
+        pen.setStyle(Qt.PenStyle.DashLine)
+        if self._drop_highlight:
+            pen = QPen(self.palette().color(QPalette.ColorRole.Highlight), 2)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(rect, 8, 8)
+        if self._placeholder:
+            painter.setPen(self.palette().color(QPalette.ColorRole.PlaceholderText))
+            painter.drawText(
+                rect,
+                int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap),
+                self._placeholder,
+            )
+
+    def _paint_drop_outline(self, painter: QPainter) -> None:
+        painter.save()
+        painter.setPen(QPen(self.palette().color(QPalette.ColorRole.Highlight), 3))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(self.rect().adjusted(1, 1, -2, -2))
+        painter.restore()
 
     def _dpr(self) -> float:
         return self.devicePixelRatioF() or 1.0
@@ -605,6 +758,10 @@ class NearestNeighborPreview(QWidget):
         return self._image.pixelColor(*pixel)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt override
+        if self._pixmap.isNull() and event.button() == Qt.MouseButton.LeftButton:
+            self.emptyClicked.emit()
+            event.accept()
+            return
         if self._pick_mode and event.button() == Qt.MouseButton.LeftButton:
             color = self.color_at(event.position())
             if color is not None:

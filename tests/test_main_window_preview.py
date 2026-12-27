@@ -79,9 +79,8 @@ class MainWindowPreviewTest(unittest.TestCase):
 
         self.assertEqual(self.window.input_path, str(path))
         self.assertEqual(self.window.path_label.text(), str(path))
-        self.assertEqual(self.window.width_label.text(), "8")
-        self.assertEqual(self.window.height_label.text(), "4")
-        self.assertEqual(self.window.frame_count_label.text(), "3")
+        self.assertIn("8 × 4 px", self.window.source_info_label.text())
+        self.assertIn("3 frames", self.window.source_info_label.text())
         self.assertEqual(self.window.output_width_spin.value(), 8)
         self.assertEqual(self.window.output_height_spin.value(), 4)
         self.assertTrue(self.window.preview_widget.has_preview())
@@ -137,9 +136,7 @@ class MainWindowPreviewTest(unittest.TestCase):
         self.assertFalse(self.window.preview_widget.has_preview())
         self.assertFalse(self.window.preview_status_label.isHidden())
         self.assertIn("still convert", self.window.preview_status_label.text())
-        self.assertEqual(self.window.width_label.text(), "—")
-        self.assertEqual(self.window.height_label.text(), "—")
-        self.assertEqual(self.window.frame_count_label.text(), "—")
+        self.assertEqual(self.window.source_info_label.text(), "—")
         self.assertIsNone(self.window.last_error)
 
     def test_missing_file_does_not_crash(self) -> None:
@@ -230,9 +227,8 @@ class MainWindowPreviewTest(unittest.TestCase):
         path = self._write_gif("ok.gif", (3, 3), ("red",))
         self.window.set_input_path(path)
         self.assertTrue(self.window.preview_widget.has_preview())
-        self.assertEqual(self.window.width_label.text(), "3")
-        self.assertEqual(self.window.height_label.text(), "3")
-        self.assertEqual(self.window.frame_count_label.text(), "1")
+        self.assertIn("3 × 3 px", self.window.source_info_label.text())
+        self.assertIn("1 frame", self.window.source_info_label.text())
         self.assertTrue(self.window.preview_status_label.isHidden())
 
 

@@ -175,7 +175,8 @@ class MainWindowConvertTest(unittest.TestCase):
         self._pump_until(lambda: not self.window.is_converting)
         self.assertIs(self.window.last_error, error)
         self.assertIn(error.message, self.window._error_label.text())
-        critical.assert_called_once()  # type: ignore[attr-defined]
+        # Shown inline only; a modal box on top would repeat the same text.
+        critical.assert_not_called()  # type: ignore[attr-defined]
         self.assertTrue(self.window.convert_button.isEnabled())
 
     def test_common_options_are_passed_to_convert(self) -> None:

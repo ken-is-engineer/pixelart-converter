@@ -62,10 +62,10 @@ class MainWindowOptionsTest(unittest.TestCase):
     def tearDown(self) -> None:
         self.window.close()
 
-    def _write_gif(self, name: str = "input.gif") -> Path:
+    def _write_gif(self, name: str = "input.gif", frames: int = 1) -> Path:
         path = Path(self.temp_dir.name) / name
-        frame = Image.new("RGB", (4, 4), "red")
-        frame.save(path, format="GIF")
+        images = [Image.new("RGB", (4, 4), (40 * i, 0, 0)) for i in range(frames)]
+        images[0].save(path, format="GIF", save_all=True, append_images=images[1:])
         return path
 
     def _assert_common_operable(self) -> None:
@@ -187,7 +187,7 @@ class MainWindowOptionsTest(unittest.TestCase):
         self.assertIsNone(job.output.options.loop_count)
 
     def test_build_job_collects_jpeg_png_and_gif_selections(self) -> None:
-        path = self._write_gif()
+        path = self._write_gif(frames=8)
         self.window.set_input_path(path)
 
         self.window.set_output_format(OutputFormat.JPEG)

@@ -88,7 +88,8 @@ class ConversionServiceMp4LoopTest(unittest.TestCase):
                 "-i",
                 "in.gif",
                 "-vf",
-                "scale=16:12:flags=neighbor",
+                "scale=16:12:force_original_aspect_ratio=decrease:flags=neighbor,"
+                "pad=16:12:(ow-iw)/2:(oh-ih)/2:color=0x000000",
                 "-map_metadata",
                 "-1",
                 "-c:v",
@@ -152,7 +153,8 @@ class ConversionServiceMp4LoopTest(unittest.TestCase):
                 "-i",
                 "in.gif",
                 "-vf",
-                "scale=16:12:flags=neighbor",
+                "scale=16:12:force_original_aspect_ratio=decrease:flags=neighbor,"
+                "pad=16:12:(ow-iw)/2:(oh-ih)/2:color=0x000000",
                 "-map_metadata",
                 "-1",
                 "-c:v",

@@ -65,7 +65,9 @@ class FFmpegCommandBuilderSingleFrameTest(unittest.TestCase):
 
         self.assertEqual(
             argv[argv.index("-vf") + 1],
-            "select='eq(n,2)',scale=32:24:flags=neighbor",
+            "select='eq(n,2)',"
+            "scale=32:24:force_original_aspect_ratio=decrease:flags=neighbor,"
+            "pad=32:24:(ow-iw)/2:(oh-ih)/2:color=0x000000",
         )
         self.assertEqual(argv[argv.index("-frames:v") + 1], "1")
         self.assertEqual(argv[argv.index("-vsync") + 1], "0")

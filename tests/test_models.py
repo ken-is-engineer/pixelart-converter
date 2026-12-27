@@ -16,6 +16,7 @@ from pixelart_converter.models import (
     OutputFormat,
     PNGOutput,
     ScaleAlgorithm,
+    ScaleMode,
     SingleFrame,
 )
 
@@ -77,6 +78,7 @@ class ConversionJobTest(unittest.TestCase):
 
         self.assertIsNone(options.width)
         self.assertIsNone(options.height)
+        self.assertIs(options.scale_mode, ScaleMode.FIT)
         self.assertIs(options.scale_algorithm, ScaleAlgorithm.NEIGHBOR)
         self.assertFalse(options.strip_metadata)
 

@@ -102,7 +102,12 @@ class FFmpegCommandBuilderMp4LoopTest(unittest.TestCase):
             )
         )
 
-        self.assertIn("scale=32:24:flags=neighbor", argv)
+        vf = argv[argv.index("-vf") + 1]
+        self.assertIn(
+            "scale=32:24:force_original_aspect_ratio=decrease:flags=neighbor",
+            vf,
+        )
+        self.assertIn("pad=32:24:(ow-iw)/2:(oh-ih)/2", vf)
         self.assertEqual(argv[argv.index("-map_metadata") + 1], "-1")
 
     def test_duration_mode_is_not_mixed_into_loop_argv(self) -> None:
@@ -145,7 +150,12 @@ class FFmpegCommandBuilderMp4LoopTest(unittest.TestCase):
             )
         )
 
-        self.assertIn("scale=32:24:flags=neighbor", argv)
+        vf = argv[argv.index("-vf") + 1]
+        self.assertIn(
+            "scale=32:24:force_original_aspect_ratio=decrease:flags=neighbor",
+            vf,
+        )
+        self.assertIn("pad=32:24:(ow-iw)/2:(oh-ih)/2", vf)
         self.assertEqual(argv[argv.index("-map_metadata") + 1], "-1")
         self.assertEqual(argv[argv.index("-t") + 1], "2.5")
 

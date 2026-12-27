@@ -6,11 +6,12 @@ import argparse
 import os
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import QApplication
 
 from pixelart_converter.errors import sample_demo_error
 from pixelart_converter.logging_config import configure_logging
+from pixelart_converter.ui.i18n import install_translators
 from pixelart_converter.ui.main_window import MainWindow
 
 
@@ -36,7 +37,11 @@ def main(argv: list[str] | None = None) -> int:
 
     configure_logging()
     app = QApplication.instance() or QApplication(sys.argv)
-    window = MainWindow()
+    translators = install_translators(app)  # noqa: F841 - must outlive the window
+    # Smoke / demo runs must not read or overwrite the user's saved state.
+    headless = args.demo_error or _is_smoke(args)
+    settings = None if headless else QSettings("pixelart-converter", "pixelart-converter")
+    window = MainWindow(settings=settings)
     window.show()
 
     if args.demo_error:
